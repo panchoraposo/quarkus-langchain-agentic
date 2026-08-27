@@ -1,90 +1,122 @@
-# Miles of Smiles — Agentes de IA con Red Hat build of Quarkus 3.33
+# Miles of Smiles
 
-Demo en vivo de la [sección 2 del workshop Quarkus LangChain4j](https://quarkus.io/quarkus-workshop-langchain4j/section-2/step-01/): un sistema de gestión de flota para la empresa de alquiler **Miles of Smiles**, construido con agentes declarativos (`quarkus-langchain4j-agentic`) sobre **Red Hat build of Quarkus 3.33 LTS**.
+Live demo of [Quarkus LangChain4j workshop Section 2](https://quarkus.io/quarkus-workshop-langchain4j/section-2/step-01/) on **Red Hat build of Quarkus 3.33 LTS**.
 
-## Requisitos
+A rental-fleet app (**Miles of Smiles**) processes car returns with declarative agents (`quarkus-langchain4j-agentic`): one tool-calling agent, then sequential / parallel / conditional workflows, a supervisor, and human-in-the-loop for high-value write-offs.
+
+This repo covers **steps 01–05** (through HITL). Each `step-0X` is its own Quarkus app — run **one step at a time** on port `8080`.
+
+## Prerequisites
 
 - JDK 21
-- Docker o Podman (Dev Services arranca **PostgreSQL** en modo dev)
-- `MAAS_API_KEY` en el `.env` de la raíz (MaaS es el LLM por defecto)
+- Docker or Podman (Dev Services starts PostgreSQL)
+- A model endpoint (Red Hat MaaS by default)
 
-## Cómo arrancar
+Create a repo-root `.env` (gitignored):
 
-Cada `step-0X` es una aplicación Quarkus independiente. Arranca **un solo paso** a la vez.
+```bash
+MAAS_API_KEY=your-key
+MAAS_MODEL=qwen3-14b
+```
 
-### Red Hat MaaS (por defecto)
+Create the key in OpenShift AI → **Gen AI studio → API keys**.
 
-API compatible con OpenAI. Crea la key en OpenShift AI → **Gen AI studio → API keys**.
+## Run
 
 ```bash
 ./mvnw -pl step-01 quarkus:dev
 ```
 
-### Ollama local (opcional)
+Then open:
 
-Dev Services levanta un contenedor `ollama/ollama` y descarga `llama3.2` (~2 GB).
-
-```bash
-./mvnw -pl step-01 quarkus:dev -Dquarkus.profile=ollama
-```
-
-Si ya tienes Ollama en `:11434`:
-
-```bash
-export OLLAMA_DEVSERVICES=false
-export OLLAMA_MODEL=llama3.2
-./mvnw -pl step-01 quarkus:dev -Dquarkus.profile=ollama
-```
-
-### OpenAI (opcional)
-
-```bash
-export OPENAI_API_KEY=sk-...
-./mvnw -pl step-01 quarkus:dev -Dquarkus.profile=openai
-```
-
-Luego abre:
-
-| URL | Qué muestra |
+| URL | Purpose |
 | --- | --- |
-| http://localhost:8080 | UI de la flota (el header indica Ollama / MaaS / OpenAI) |
-| http://localhost:8080/q/dev-ui | **Dev UI** (el centro de la demo) |
+| http://localhost:8080 | Fleet UI |
+| http://localhost:8080/q/dev-ui | Quarkus Dev UI |
 | http://localhost:8080/q/swagger-ui | OpenAPI |
-| http://localhost:8080/q/health | Health checks |
+| http://localhost:8080/q/health | Health |
 
-## Qué hay en cada paso
+Stop with `q` or Ctrl+C before starting another step.
 
-Esta demostración cubre los pasos **01–05** de la sección 2 (hasta Human-in-the-Loop).
+### LLM backends
 
-| Paso | Patrón | Qué demostrar |
+| Profile | Command | Notes |
 | --- | --- | --- |
-| **01** | `@Agent` + `@ToolBox` / `@Tool` | Un agente autónomo decide si limpia el coche y llama a `CleaningTool` |
-| **02** | `@SequenceAgent` | Workflow secuencial: limpieza → condición del coche (`AgenticScope`) |
-| **03** | `@ParallelAgent` + `@ConditionalAgent` | Análisis en paralelo + enrutado condicional |
-| **04** | `@SupervisorAgent` | Supervisor de IA: pricing, disposición, mantenimiento, limpieza |
-| **05** | `@HumanInTheLoop` | Coches de alto valor: el workflow se pausa hasta que un humano aprueba |
+| **MaaS** (default) | `./mvnw -pl step-01 quarkus:dev` | OpenAI-compatible; `MAAS_API_KEY` in `.env` |
+| Ollama (Dev Services) | `./mvnw -pl step-01 quarkus:dev -Dquarkus.profile=ollama` | Pulls `llama3.2` (~2 GB) on first run |
+| Ollama (already on `:11434`) | `OLLAMA_DEVSERVICES=false ./mvnw -pl step-01 quarkus:dev -Dquarkus.profile=ollama` | Optional `OLLAMA_MODEL` |
+| OpenAI | `OPENAI_API_KEY=sk-… ./mvnw -pl step-01 quarkus:dev -Dquarkus.profile=openai` | Default model `gpt-4o-mini` |
 
-### Step 05 — Human-in-the-Loop
+MaaS Qwen3 thinking is disabled (`demo.llm.disable-thinking=true`) and HTTP/JTA timeouts are 300s so the gateway does not drop long completions.
+
+## Steps
+
+| Step | Pattern | What to show |
+| --- | --- | --- |
+| **01** | `@Agent` + `@ToolBox` / `@Tool` | Cleaning agent calls `CleaningTool` when the car is dirty |
+| **02** | `@SequenceAgent` | Cleaning, then a condition summary (`AgenticScope`) |
+| **03** | `@ParallelAgent` + `@ConditionalAgent` | Parallel feedback, then maintenance vs cleaning |
+| **04** | `@SupervisorAgent` | Pricing, disposition, maintenance, or cleaning |
+| **05** | `@HumanInTheLoop` | High-value cars pause until a human Keep / Dispose |
+
+Routing priority (04–05): **disposition → maintenance → cleaning → available**.
+
+### Try it
+
+Use a `RENTED` car in the grid (Civic is **#7**). Restart `quarkus:dev` to reseed the database.
+
+**Step 01**
+
+```text
+Car has dog hair all over the back seat   →  AT_CLEANING  (🚗 CleaningTool)
+Car looks good                            →  AVAILABLE
+```
+
+**Step 03**
+
+```text
+The oil light is on          →  AT_MAINTENANCE
+Mud all over the seats       →  AT_CLEANING
+Looks fine                   →  AVAILABLE
+```
+
+**Step 04**
+
+```text
+The car was in a serious collision. Front end is completely destroyed and airbags deployed.
+  →  PENDING_DISPOSITION (SCRAP after PricingAgent)
+
+Engine making noise, needs inspection
+  →  AT_MAINTENANCE
+```
+
+**Step 05 — human-in-the-loop**
 
 ```bash
 ./mvnw -pl step-05 quarkus:dev
 ```
 
-Devuelve un Mercedes/BMW/Audi `RENTED` con `The car was totaled in a highway collision`. El supervisor pide precio (> $15k) → propuesta → el botón naranja **Approval Needed**. Elige Keep o Dispose; el HTTP de Return termina cuando el humano decide (hasta 5 min).
+Return a Mercedes / BMW / Audi / Civic with a totaled/collision prompt. If estimated value is **> $15,000**, the orange **Approval Needed** button appears. Keep & Repair or Dispose resumes the HTTP request (up to 5 minutes).
 
-Un Ford Focus viejo con el mismo feedback suele ir por la vía de bajo valor (sin HITL).
+A 12-year-old Ford Focus (**#5**) with the same prompt usually skips HITL (low value) and goes straight to `PENDING_DISPOSITION`.
 
-### Adaptación a RHBQ 3.33
+## Platform notes (RHBQ 3.33)
 
-Red Hat build of Quarkus **3.33.3.redhat-00001** alinea:
-
-- `quarkus-langchain4j-agentic` **1.7.6.redhat-00001**
-- LangChain4j agentic **1.11.8**
-
-El workshop upstream (Quarkus 3.37 / LangChain4j 1.12) usa APIs que **no** están en 1.11. Esta demo las sustituye sin cambiar el diseño:
-
-| Upstream 1.12 | Esta demo (1.11 / RHBQ 3.33) |
+| | |
 | --- | --- |
-| `@ParallelMapperAgent` (step-04) | Tres agentes especialistas bajo `@ParallelAgent` |
-| HITL 1.12 (step-05) | Agente no-IA: `@HumanInTheLoop` + `@Agent` estático (1.11 no indexa HITL solo) |
-| `HtmlReportGenerator` / `MonitoredAgent` | No portado (no está en 1.11 de la misma forma) |
+| Quarkus | `3.33.3.redhat-00001` |
+| `quarkus-langchain4j-agentic` | `1.7.6.redhat-00001` |
+| LangChain4j agentic | `1.11.8` |
+
+The upstream workshop uses Quarkus 3.37 / LangChain4j **1.12**. This demo keeps the same design on 1.11:
+
+| Upstream 1.12 | This demo |
+| --- | --- |
+| `@ParallelMapperAgent` | Three specialist agents under `@ParallelAgent` |
+| HITL API 1.12 | Non-AI agent: `@HumanInTheLoop` + static `@Agent` (1.11 does not index HITL alone) |
+
+Logs: `▶` start, `🧠` agents, `🚗` / `🔧` / `📋` tools, `✅` outcome. `POST /car-management/return/{id}` returns `{ car, workflow }`.
+
+## License
+
+Adapted from [quarkus-workshop-langchain4j](https://github.com/quarkusio/quarkus-workshop-langchain4j) (Apache 2.0).
